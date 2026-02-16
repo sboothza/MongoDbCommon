@@ -67,7 +67,7 @@ class Repository[T:Entity]:
             for index_field in [f for n, f in fields.items() if f.is_indexed]:
                 self.collection.create_index([(index_field.field_name, 1)], unique=index_field.is_unique)
 
-        self.collection.insert_one(dc)
+        self.collection.replace_one({"_id": item._id}, dc, upsert=True)
 
     def find_many(self, field: str, criteria: list, context) -> list[T]:
         dc = self.collection.find({field: {"$in": criteria}})
@@ -99,7 +99,7 @@ class Repository[T:Entity]:
 
     def update(self, item: T):
         dc = self.serializer.map_entity_to_dict(item)
-        self.collection.update_one(filter={"_id": item._id}, update={"$set": dc})
+        self.collection.replace_one({"_id": item._id}, dc, upsert=True)
 
     def delete(self, item: T):
         self.collection.delete_one(filter={"_id": item._id})

@@ -1,13 +1,14 @@
 import datetime
 import inspect
 import uuid
+import base64
 from decimal import Decimal
 from enum import Enum
 from functools import lru_cache
 from inspect import isclass
 from typing import get_type_hints, get_args, get_origin, Any
 
-from bson import ObjectId
+from bson import ObjectId, Binary
 from pydantic import BaseModel
 
 from . import Entity
@@ -17,7 +18,8 @@ from .utils import enum_from_string
 # Pre-computed tuples for faster isinstance checks
 _PRIMITIVE_TYPES = (str, int, float, bool)
 _PRIMITIVE_TYPES_WITH_UUID = (str, int, float, bool, uuid.UUID, datetime.datetime, ObjectId)
-_ALL_PRIMITIVE_TYPES = (str, int, float, bool, uuid.UUID, datetime.datetime, datetime.date, datetime.time, ObjectId, Decimal)
+_ALL_PRIMITIVE_TYPES = (str, int, float, bool, uuid.UUID, datetime.datetime, datetime.date, datetime.time, ObjectId,
+                        Decimal)
 
 
 # Cache expensive type operations
@@ -43,7 +45,7 @@ class Mapper:
     def __init__(self):
         # Cache for enum string conversions
         self._enum_cache = {}
-    
+
     def _enum_to_string(self, enum_obj):
         """Optimized enum to string conversion with caching."""
         enum_type = type(enum_obj)
@@ -53,7 +55,7 @@ class Mapper:
             self._enum_cache[enum_type] = prefix
         else:
             prefix = self._enum_cache[enum_type]
-        
+
         enum_str = str(enum_obj)
         if enum_str.startswith(prefix):
             return enum_str[len(prefix):]
@@ -219,6 +221,11 @@ class Mapper:
             if isinstance(obj, Enum):
                 return self._enum_to_string(obj)
 
+            if isinstance(obj, Binary):
+                raw = bytes(obj)
+                b64 = base64.b64encode(raw).decode("ascii")
+                return b64
+
         finally:
             # Remove from visited set when done processing this object
             visited.discard(obj_id)
@@ -235,7 +242,7 @@ class Mapper:
 
         # Pre-allocate dictionary
         d = {}
-        
+
         for attr_name, mapped_field in class_fields.items():
             # Early skip for ignored/lookup fields (most common skip case)
             if mapped_field.ignore or mapped_field.is_lookup:
@@ -286,9 +293,9 @@ class Mapper:
 
         # Get class-level MappedField definitions (already cached in Entity class)
         class_fields = type(obj).get_mapped_fields()
-        
+
         d = {}
-        
+
         for attr_name, mapped_field in class_fields.items():
             # Early skip for ignored/lookup fields
             if mapped_field.ignore or mapped_field.is_lookup:
@@ -377,7 +384,7 @@ class Mapper:
 
             new_obj.__dict__[key] = self.map_to_object_dto(value, prop_cls)
 
-        return new_obj   
+        return new_obj
 
     def map_dict_to_entity(self, source_obj, cls, context):
         # Optimized list type detection using get_origin instead of string check
@@ -436,6 +443,14 @@ class Mapper:
                 return ObjectId(source_obj)
             return None
 
+        if cls == Binary:
+            if isinstance(source_obj, Binary):
+                return source_obj
+            elif source_obj:
+                data = Binary(base64.b64decode(source_obj))
+                return data
+            return None
+
         if isclass(cls) and issubclass(cls, Enum):
             if source_obj:
                 return enum_from_string(cls, source_obj)
@@ -472,10 +487,10 @@ class Mapper:
                 # Optimize dictionary lookup
                 field_name = mapped_field.field_name
                 source_value = source_obj.get(field_name)
-                
+
                 if source_value is None:
                     continue
-                    
+
                 if isinstance(source_value, list):
                     # List lookup - pre-allocate list
                     mapped_field.value = []
@@ -496,7 +511,7 @@ class Mapper:
                 # Optimize dictionary lookup - try field_name first, then attr_name
                 dict_key = mapped_field.field_name or attr_name
                 source_value = source_obj.get(dict_key) or source_obj.get(attr_name)
-                
+
                 if source_value is None:
                     continue  # Field not in source, skip
 
